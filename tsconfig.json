@@ -12,8 +12,7 @@
         "types": [
             "node"
         ],
-        "allowImportingTsExtensions": true,
-        "noEmit": true,
+        "noEmit": false
     },
     "include": [
         "**/*.ts",
