@@ -2,3 +2,7 @@
 .env
 package-lock.json
 tsconfig.tsbuildinfo
+/.next
+next-env.d.ts
+next.config.js
+next.config.ts
