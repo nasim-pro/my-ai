@@ -9,7 +9,7 @@ import { Field } from "./fields";
 
 export default function ModelsTab() {
   const { settings, update } = useSettings();
-  const { models, modelsError, modelsLoading, loadModels } = useUI();
+  const { models, embeddingModels, modelsError, modelsLoading, loadModels } = useUI();
   const [host, setHost] = useState(settings.host);
 
   useEffect(() => setHost(settings.host), [settings.host]);
@@ -63,6 +63,32 @@ export default function ModelsTab() {
             </button>
           ))}
         </div>
+      </Field>
+
+      <Field
+        label="Embedding model"
+        hint="Indexes attached PDFs and text files so the model can find the relevant passages"
+      >
+        {embeddingModels.length ? (
+          <select
+            value={settings.embeddingModel}
+            onChange={(e) => update({ embeddingModel: e.target.value })}
+          >
+            <option value="">
+              Auto — {embeddingModels[0].name}
+            </option>
+            {embeddingModels.map((m) => (
+              <option key={m.name} value={m.name}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <p className="muted small">
+            No embedding model installed. Attachments still work with keyword search. For better
+            results run <code>ollama pull nomic-embed-text</code>, then press Connect.
+          </p>
+        )}
       </Field>
     </>
   );
