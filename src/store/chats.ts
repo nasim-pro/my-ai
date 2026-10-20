@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { appStorage } from "@/lib/storage";
+import { dropChatAttachments } from "@/lib/attachments";
+import { clearAttachments } from "@/lib/db";
 import { uid } from "@/lib/utils";
 import type { Chat, Message } from "@/lib/types";
 
@@ -8,6 +10,9 @@ const titleFrom = (text: string) => {
   const t = text.replace(/\s+/g, " ").trim();
   return t.length > 48 ? t.slice(0, 48).trimEnd() + "…" : t || "New chat";
 };
+
+const titleFor = (msg: Message) =>
+  titleFrom(msg.content || msg.attachments?.[0]?.name || "");
 
 interface ChatsState {
   chats: Chat[];
@@ -44,11 +49,13 @@ export const useChats = create<ChatsState>()(
       },
       startNew: () => set({ activeId: null }),
       selectChat: (id) => set({ activeId: id }),
-      deleteChat: (id) =>
+      deleteChat: (id) => {
         set((s) => ({
           chats: s.chats.filter((c) => c.id !== id),
           activeId: s.activeId === id ? null : s.activeId,
-        })),
+        }));
+        void dropChatAttachments(id).catch((e) => console.warn("[chats] attachment cleanup failed", e));
+      },
       renameChat: (id, title) =>
         set((s) => ({ chats: mapChat(s.chats, id, (c) => ({ ...c, title: title.trim() || c.title })) })),
       togglePin: (id) =>
@@ -61,7 +68,7 @@ export const useChats = create<ChatsState>()(
             return {
               ...c,
               messages: [...c.messages, ...msgs],
-              title: c.title === "New chat" && firstUser ? titleFrom(firstUser.content) : c.title,
+              title: c.title === "New chat" && firstUser ? titleFor(firstUser) : c.title,
               updatedAt: Date.now(),
             };
           }),
@@ -89,7 +96,10 @@ export const useChats = create<ChatsState>()(
         if (fresh.length) set((s) => ({ chats: [...fresh, ...s.chats] }));
         return fresh.length;
       },
-      clearAll: () => set({ chats: [], activeId: null }),
+      clearAll: () => {
+        set({ chats: [], activeId: null });
+        void clearAttachments().catch((e) => console.warn("[chats] attachment cleanup failed", e));
+      },
     }),
     {
       name: "myai-chats",
