@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS: Settings = {
   numCtx: 8192,
   keepAlive: "5m",
   theme: "system",
+  embeddingModel: "",
 };
 
 interface SettingsState {
