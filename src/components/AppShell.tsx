@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import ChatView from "./chat/ChatView";
 import SettingsModal from "./settings/SettingsModal";
 import Sidebar from "./sidebar/Sidebar";
+import { pruneAttachments } from "@/lib/db";
 import { useChats } from "@/store/chats";
 import { useSettings } from "@/store/settings";
 import { useUI } from "@/store/ui";
@@ -14,13 +15,17 @@ export default function AppShell() {
   const sidebarOpen = useUI((s) => s.sidebarOpen);
   const setSidebar = useUI((s) => s.setSidebar);
 
-  // Load saved chats + settings from localStorage, then fetch the model list
+  // Load saved chats + settings from IndexedDB, then fetch the model list
   useEffect(() => {
     (async () => {
       await Promise.all([useSettings.persist.rehydrate(), useChats.persist.rehydrate()]);
       if (window.innerWidth < 860) useUI.getState().setSidebar(false);
       setReady(true);
       void useUI.getState().loadModels();
+      // Drop files left behind by deleted chats / removed messages.
+      void pruneAttachments(useChats.getState().chats).catch((e) =>
+        console.warn("[db] attachment cleanup failed", e)
+      );
     })();
   }, []);
 
