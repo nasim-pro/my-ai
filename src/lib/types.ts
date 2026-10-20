@@ -11,11 +11,54 @@ export interface MessageStats {
   tokensPerSec?: number;
 }
 
+export type AttachmentKind = "image" | "document";
+
+export interface DocChunk {
+  text: string;
+  /** Missing when no embedding model was available; retrieval then falls back to keywords */
+  embedding?: number[];
+}
+
+/** A file the user attached. Stored in IndexedDB, never in the chat JSON. */
+export interface Attachment {
+  id: string;
+  kind: AttachmentKind;
+  name: string;
+  mime: string;
+  size: number;
+  createdAt: number;
+  /** Chat this file belongs to (set once the message is sent) */
+  chatId?: string;
+  /** Documents: extracted plain text */
+  text?: string;
+  /** Documents: chunks (optionally with embeddings) used for retrieval */
+  chunks?: DocChunk[];
+  /** Embedding model that produced the chunk vectors */
+  embedModel?: string;
+  /** Images: dimensions after resizing */
+  width?: number;
+  height?: number;
+  /** Images: the binary itself (kept in IndexedDB only) */
+  blob?: Blob;
+}
+
+/** Lightweight reference stored on a message, so chat state stays small. */
+export interface MessageAttachment {
+  id: string;
+  kind: AttachmentKind;
+  name: string;
+  mime: string;
+  size: number;
+  width?: number;
+  height?: number;
+}
+
 export interface Message {
   id: string;
   role: Role;
   content: string;
   thinking?: string;
+  attachments?: MessageAttachment[];
   /** Web search that was run to produce this answer */
   searchQuery?: string;
   sources?: Source[];
@@ -54,6 +97,8 @@ export interface Settings {
   numCtx: number;
   keepAlive: string;
   theme: ThemeMode;
+  /** Empty = use the first installed embedding model (auto) */
+  embeddingModel: string;
 }
 
 export interface ModelInfo {
@@ -79,10 +124,12 @@ export type ChatRequestSettings = Pick<
 >;
 
 export interface ChatRequest {
-  messages: { role: Role; content: string }[];
+  messages: { role: Role; content: string; images?: string[] }[];
   model: string;
   host?: string;
   settings: ChatRequestSettings;
+  /** Retrieved excerpts from files attached to this chat */
+  docs?: { name: string; text: string }[];
 }
 
 /** NDJSON events streamed from /api/chat */
