@@ -1,9 +1,13 @@
 import { useChats } from "@/store/chats";
 import { useSettings } from "@/store/settings";
 import { useUI } from "@/store/ui";
+import { blobToBase64, saveChatAttachments, toMessageAttachments } from "./attachments";
+import { getAttachment } from "./db";
+import { resolveEmbeddingModel } from "./rag/embed";
+import { hasChatDocs, retrieveDocs } from "./rag/retrieve";
 import { readNdjson } from "./stream";
 import { uid } from "./utils";
-import type { ChatRequest, Message, StreamEvent } from "./types";
+import type { Attachment, ChatRequest, Message, StreamEvent } from "./types";
 
 let controller: AbortController | null = null;
 
@@ -19,10 +23,10 @@ export function stopGeneration() {
   controller?.abort();
 }
 
-export async function sendMessage(text: string) {
+export async function sendMessage(text: string, attachments: Attachment[] = []) {
   const ui = useUI.getState();
   const trimmed = text.trim();
-  if (!trimmed || ui.generating) return;
+  if ((!trimmed && !attachments.length) || ui.generating) return;
 
   const { model } = useSettings.getState().settings;
   if (!model) {
@@ -32,8 +36,23 @@ export async function sendMessage(text: string) {
 
   const chats = useChats.getState();
   const chatId = chats.activeId ?? chats.createChat();
+
+  // Files live in IndexedDB, not in the chat JSON. Save before the message
+  // exists so the runner can retrieve from them straight away.
+  if (attachments.length) {
+    try {
+      await saveChatAttachments(chatId, attachments);
+    } catch (e) {
+      console.warn("[chat] could not save attachments", e);
+    }
+  }
+
+  const meta = toMessageAttachments(attachments);
   const bot = makeMessage("assistant", "", { model });
-  useChats.getState().addMessages(chatId, [makeMessage("user", trimmed), bot]);
+  useChats.getState().addMessages(chatId, [
+    makeMessage("user", trimmed, meta.length ? { attachments: meta } : {}),
+    bot,
+  ]);
   await run(chatId, bot.id);
 }
 
@@ -57,8 +76,13 @@ async function run(chatId: string, botId: string) {
   const botIndex = chat.messages.findIndex((m) => m.id === botId);
   const history = chat.messages
     .slice(0, botIndex)
-    .filter((m) => !m.error && m.content.trim())
+    // a message can be image-only: keep it if it has attachments
+    .filter((m) => !m.error && (m.content.trim() || m.attachments?.length))
     .map((m) => ({ role: m.role, content: m.content }));
+
+  const lastUser = [...chat.messages.slice(0, botIndex)]
+    .reverse()
+    .find((m) => m.role === "user" && !m.error);
 
   const ui = useUI.getState();
   ui.setGenerating({ chatId, messageId: botId });
@@ -79,10 +103,58 @@ async function run(chatId: string, botId: string) {
     if (!timer) timer = setTimeout(flush, 50);
   };
 
+  // ---- attached files: retrieve document excerpts, encode images ----
+  let docs: { name: string; text: string }[] = [];
+  const images: string[] = [];
+
+  if (lastUser) {
+    try {
+      if (await hasChatDocs(chatId)) {
+        ui.setStatus("Reading your attached files…");
+        const embedding = resolveEmbeddingModel(
+          settings.embeddingModel,
+          useUI.getState().embeddingModels.map((m) => m.name)
+        );
+        docs = await retrieveDocs(chatId, lastUser.content || "summarize the attached files", {
+          embeddingModel: embedding,
+          host: settings.host || undefined,
+        });
+        if (docs.length) {
+          ui.setStatus(`Using ${docs.length} attached file${docs.length === 1 ? "" : "s"}…`);
+        } else {
+          ui.setStatus(null);
+        }
+      }
+    } catch (e) {
+      console.warn("[chat] document retrieval failed", e);
+      ui.setStatus(null);
+    }
+
+    const imageIds = (lastUser.attachments ?? [])
+      .filter((a) => a.kind === "image")
+      .map((a) => a.id);
+    for (const id of imageIds) {
+      try {
+        const att = await getAttachment(id);
+        if (att?.blob) images.push(await blobToBase64(att.blob));
+      } catch (e) {
+        console.warn("[chat] could not load image attachment", e);
+      }
+    }
+  }
+
+  // Images travel with the most recent user turn (also on regenerate).
+  const requestMessages: ChatRequest["messages"] = history.map((m) => ({ ...m }));
+  if (images.length) {
+    const lastIndex = requestMessages.map((m) => m.role).lastIndexOf("user");
+    if (lastIndex >= 0) requestMessages[lastIndex] = { ...requestMessages[lastIndex], images };
+  }
+
   const req: ChatRequest = {
-    messages: history,
+    messages: requestMessages,
     model: settings.model,
     host: settings.host || undefined,
+    docs: docs.length ? docs : undefined,
     settings: {
       think: settings.think,
       searchMode: settings.searchMode,
