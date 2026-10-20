@@ -3,6 +3,7 @@
 import { memo, useState } from "react";
 import { Icon } from "@/components/ui/Icons";
 import { Markdown } from "./Markdown";
+import MessageAttachments from "./MessageAttachments";
 import { ThinkingBlock } from "./ThinkingBlock";
 import { SourcesList } from "./SourcesList";
 import { regenerate } from "@/lib/chatRunner";
@@ -38,7 +39,8 @@ function MessageItemImpl({ chatId, message, isLast }: Props) {
   if (message.role === "user") {
     return (
       <div className="msg user">
-        <div className="bubble">{message.content}</div>
+        <MessageAttachments attachments={message.attachments} />
+        {message.content && <div className="bubble">{message.content}</div>}
         <div className="msg-actions">{copyBtn}</div>
       </div>
     );
@@ -51,6 +53,7 @@ function MessageItemImpl({ chatId, message, isLast }: Props) {
 
   return (
     <div className="msg assistant">
+      <MessageAttachments attachments={message.attachments} />
       {message.thinking && <ThinkingBlock text={message.thinking} streaming={busy && !hasText} />}
 
       {message.searchQuery && (
