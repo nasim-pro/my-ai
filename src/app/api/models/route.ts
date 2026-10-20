@@ -19,11 +19,13 @@ export async function GET(req: NextRequest) {
         capabilities: await getCapabilities(client, m.name),
       }))
     );
-    // hide embedding-only models, they can't chat
+    // Chat models and embedding models are useful for different things:
+    // the picker shows the first, document attachments use the second.
     const chatModels = infos.filter(
       (m) => !(m.capabilities.includes("embedding") && !m.capabilities.includes("completion"))
     );
-    return NextResponse.json({ models: chatModels, host: normalizeHost(host) });
+    const embeddingModels = infos.filter((m) => m.capabilities.includes("embedding"));
+    return NextResponse.json({ models: chatModels, embeddingModels, host: normalizeHost(host) });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json(
