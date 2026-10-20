@@ -24,9 +24,18 @@ export async function POST(req: NextRequest) {
   }
 
   const { model, host, settings } = body;
-  const messages = (body.messages ?? []).filter(
-    (m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string"
-  );
+  const messages = (body.messages ?? [])
+    .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+    .map((m) => ({
+      role: m.role,
+      content: m.content,
+      ...(Array.isArray(m.images) && m.images.length
+        ? { images: m.images.filter((i): i is string => typeof i === "string") }
+        : {}),
+    }));
+  const docs = (Array.isArray(body.docs) ? body.docs : [])
+    .filter((d) => d && typeof d.name === "string" && typeof d.text === "string" && !!d.text.trim())
+    .slice(0, 8);
   if (!model || !messages.length) {
     return Response.json({ error: "model and messages are required" }, { status: 400 });
   }
@@ -52,6 +61,15 @@ export async function POST(req: NextRequest) {
         const caps = await getCapabilities(client, model);
         const canThink = caps.includes("thinking");
         const now = new Date().toLocaleString("en-US", { dateStyle: "full", timeStyle: "short" });
+
+        const hasImages = messages.some((m) => m.images?.length);
+        if (hasImages && !caps.includes("vision")) {
+          send({
+            type: "error",
+            message: `${model} can't read images. Remove the image, or switch to a vision model such as llava, gemma3 or qwen2.5vl.`,
+          });
+          return;
+        }
 
         // ---- 1. Decide whether to search, and search ----
         let searchCtx: { query: string; results: SearchResult[] } | null = null;
@@ -95,7 +113,12 @@ export async function POST(req: NextRequest) {
         }
 
         // ---- 2. Answer ----
-        const system = buildSystemPrompt({ base: settings.systemPrompt, now, search: searchCtx });
+        const system = buildSystemPrompt({
+          base: settings.systemPrompt,
+          now,
+          search: searchCtx,
+          docs,
+        });
         const options: Record<string, number> = {};
         if (typeof settings.temperature === "number") options.temperature = settings.temperature;
         if (settings.numCtx > 0) options.num_ctx = settings.numCtx;
