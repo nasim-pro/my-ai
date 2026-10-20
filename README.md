@@ -25,6 +25,9 @@ ollama pull nomic-embed-text
 - **Images for vision models.** Drop in a PNG/JPEG/WebP and it is resized, then sent with the message — only if the selected model advertises `vision`. The attach button explains which models work otherwise.
 - **Automatic web search.** On every message the model is asked (a quick, tiny JSON call) whether the question needs fresh information. If so, it writes a search query, the app searches, reads the top pages, and the answer streams with `[1]` citations linking to the sources. Works with *any* model, even ones without tool support, because the decision doesn't rely on native tool calling. Modes: **Auto / Always / Off** (also one click in the composer).
 - **Chat sidebar** with grouped history (Today, Yesterday…), pinning, renaming, deleting, and full-text search.
+- **Context budgeting.** A small meter in the composer shows roughly how much of the model's context window the conversation uses. Older turns are dropped automatically when they no longer fit, and the reply notes how many were left out, so the system prompt and newest question survive.
+- **Edit and compare answers.** Edit any earlier question to resend from that point (later turns are replaced), or regenerate the last answer to keep it as a version and flip between versions with ‹ 1/3 ›.
+- **Per-chat file manager.** The file button in the top bar lists the documents attached to the chat. Turn retrieval on/off, rebuild the search index, or remove a file without deleting the conversation.
 - **Settings** for Ollama address, active model (with capability badges), embedding model, thinking on/off, temperature, context size, keep-alive, system prompt, search engine, theme, and chat export/import.
 - **Thinking mode** is only offered for models that support it, and collapses once the answer starts.
 - Streaming, stop button, regenerate, copy, code highlighting with copy buttons, tokens/sec.
@@ -64,12 +67,13 @@ src/
   components/
     AppShell.tsx                   hydrates stores from IndexedDB, theme, layout
     sidebar/Sidebar.tsx            chat list
-    chat/                          ChatView, MessageList, MessageItem, Composer,
-                                   MessageAttachments, Markdown, ...
+    chat/                          ChatView, ChatFiles, MessageList, MessageItem,
+                                   Composer, MessageAttachments, Markdown, ...
     settings/                      SettingsModal + one file per tab
   lib/
-    chatRunner.ts                  client: send / regenerate / stop, applies stream events
-    attachments.ts                 file preparation, resizing, import/export helpers
+    chatRunner.ts                  client: send / edit / regenerate / stop, applies stream events
+    attachments.ts                 file preparation, resizing, re-indexing, import/export helpers
+    context.ts                     token estimate, context budget, history trimming
     db.ts                          IndexedDB: key/value + attachments stores
     storage.ts                     zustand adapter (debounced IndexedDB, migration)
     rag/                           chunking, embeddings, retrieval
@@ -91,6 +95,8 @@ src/
 ## Notes
 
 - Only one reply streams at a time; you can browse other chats while it runs.
-- Attachments are stored in this browser, not uploaded anywhere. Use Settings → Data to export a backup (files included).
+- Context size is a hard limit shared by the system prompt, web results, file excerpts and history. If a very long conversation starts losing detail, raise it in Settings → Chat or start a new chat.
+- Editing an earlier question permanently removes the turns after it (the old answer versions go with them). Regenerate keeps versions only for the latest answer.
+- Attachments are stored in this browser, not uploaded anywhere. Use Settings → Data to export a backup (files included). The file button in the top bar manages documents for the current chat.
 - Images require a vision model (e.g. `llava`, `gemma3`, `qwen2.5vl`). Scanned PDFs need OCR first. `.docx` isn't supported — save as PDF or text.
 - If the Next server and Ollama are on different machines, set the address in Settings → Models.

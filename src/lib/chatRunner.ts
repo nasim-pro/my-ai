@@ -2,6 +2,7 @@ import { useChats } from "@/store/chats";
 import { useSettings } from "@/store/settings";
 import { useUI } from "@/store/ui";
 import { blobToBase64, saveChatAttachments, toMessageAttachments } from "./attachments";
+import { contextBudget, trimHistory } from "./context";
 import { getAttachment } from "./db";
 import { resolveEmbeddingModel } from "./rag/embed";
 import { hasChatDocs, retrieveDocs } from "./rag/retrieve";
@@ -56,13 +57,28 @@ export async function sendMessage(text: string, attachments: Attachment[] = []) 
   await run(chatId, bot.id);
 }
 
-/** Re-answer: drop the given assistant message (and anything after) and ask again. */
+/** Re-answer: keep the old answer as a version and generate a new one. */
 export async function regenerate(chatId: string, assistantId: string) {
   if (useUI.getState().generating) return;
   const { model } = useSettings.getState().settings;
   if (!model) return useUI.getState().openSettings("models");
 
-  useChats.getState().truncateFrom(chatId, assistantId);
+  useChats.getState().addVariant(chatId, assistantId);
+  await run(chatId, assistantId);
+}
+
+/** Edit a previous user message, drop the turns after it, and ask again. */
+export async function editAndResend(chatId: string, userMessageId: string, text: string) {
+  if (useUI.getState().generating) return;
+  const { model } = useSettings.getState().settings;
+  if (!model) return useUI.getState().openSettings("models");
+
+  const chat = useChats.getState().chats.find((c) => c.id === chatId);
+  const message = chat?.messages.find((m) => m.id === userMessageId);
+  if (!message || message.role !== "user") return;
+  if (!text.trim() && !message.attachments?.length) return;
+
+  useChats.getState().editMessage(chatId, userMessageId, text);
   const bot = makeMessage("assistant", "", { model });
   useChats.getState().addMessages(chatId, [bot]);
   await run(chatId, bot.id);
@@ -74,15 +90,12 @@ async function run(chatId: string, botId: string) {
   if (!chat) return;
 
   const botIndex = chat.messages.findIndex((m) => m.id === botId);
-  const history = chat.messages
+  const source = chat.messages
     .slice(0, botIndex)
     // a message can be image-only: keep it if it has attachments
-    .filter((m) => !m.error && (m.content.trim() || m.attachments?.length))
-    .map((m) => ({ role: m.role, content: m.content }));
+    .filter((m) => !m.error && (m.content.trim() || m.attachments?.length));
 
-  const lastUser = [...chat.messages.slice(0, botIndex)]
-    .reverse()
-    .find((m) => m.role === "user" && !m.error);
+  const lastUser = [...source].reverse().find((m) => m.role === "user");
 
   const ui = useUI.getState();
   ui.setGenerating({ chatId, messageId: botId });
@@ -90,6 +103,18 @@ async function run(chatId: string, botId: string) {
   controller = new AbortController();
 
   const patch = (p: Partial<Message>) => useChats.getState().updateMessage(chatId, botId, p);
+
+  // Fit the conversation into the model's window. Old turns are dropped and
+  // counted so the UI can say so, rather than silently squeezing out the
+  // system prompt or the newest question.
+  const hasDocs = await hasChatDocs(chatId).catch(() => false);
+  const budget = contextBudget(settings.numCtx, {
+    search: settings.searchMode !== "off",
+    docs: hasDocs,
+  });
+  const fitting = trimHistory(source, budget);
+  if (fitting.dropped) patch({ trimmed: fitting.dropped });
+  const history = fitting.messages.map((m) => ({ role: m.role, content: m.content }));
 
   // Batch token updates so we re-render ~20x/second instead of per token
   let content = "";
@@ -109,7 +134,7 @@ async function run(chatId: string, botId: string) {
 
   if (lastUser) {
     try {
-      if (await hasChatDocs(chatId)) {
+      if (hasDocs) {
         ui.setStatus("Reading your attached files…");
         const embedding = resolveEmbeddingModel(
           settings.embeddingModel,

@@ -1,4 +1,10 @@
-import { deleteAttachmentsForChat, getAllAttachments, putAttachments, type StoredAttachment } from "./db";
+import {
+  deleteAttachmentsForChat,
+  getAllAttachments,
+  getAttachment,
+  putAttachments,
+  type StoredAttachment,
+} from "./db";
 import { embedTexts, reindexChunks } from "./rag/embed";
 import { chunkText } from "./rag/chunk";
 import { uid } from "./utils";
@@ -149,6 +155,33 @@ export function toMessageAttachments(atts: Attachment[]): MessageAttachment[] {
 /** Make sure a chat's files are gone when the chat is deleted. */
 export async function dropChatAttachments(chatId: string): Promise<void> {
   await deleteAttachmentsForChat(chatId);
+}
+
+/** Keep a file but skip it during retrieval (or turn it back on). */
+export async function setAttachmentEnabled(id: string, enabled: boolean): Promise<void> {
+  const att = await getAttachment(id);
+  if (att) await putAttachments([{ ...att, enabled }]);
+}
+
+/** Rebuild vectors for one document, e.g. after installing an embedding model. */
+export async function reindexAttachment(
+  id: string,
+  opts: { model?: string; host?: string }
+): Promise<number> {
+  const att = await getAttachment(id);
+  if (!att || att.kind !== "document" || !att.chunks?.length) {
+    throw new Error("This file has no text to index");
+  }
+  if (!opts.model) throw new Error("Install an embedding model first");
+  const vectors = await reindexChunks(att.chunks, { model: opts.model, host: opts.host });
+  await putAttachments([
+    {
+      ...att,
+      chunks: att.chunks.map((c, i) => ({ ...c, embedding: vectors[i] })),
+      embedModel: opts.model,
+    },
+  ]);
+  return vectors.length;
 }
 
 /* ---------- base64 helpers (visions + backups) ---------- */

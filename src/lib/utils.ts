@@ -6,7 +6,10 @@ export const cx = (...p: (string | false | null | undefined)[]) => p.filter(Bool
 
 export function formatBytes(n: number): string {
   if (!n) return "";
-  return n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`;
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)} MB`;
+  if (n >= 1e3) return `${Math.round(n / 1e3)} KB`;
+  return `${n} B`;
 }
 
 export async function copyText(text: string): Promise<boolean> {

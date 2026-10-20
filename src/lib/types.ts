@@ -11,6 +11,19 @@ export interface MessageStats {
   tokensPerSec?: number;
 }
 
+/** One stored answer for a message. Regenerate appends a new version. */
+export interface MessageVariant {
+  content: string;
+  thinking?: string;
+  stats?: MessageStats;
+  model?: string;
+  searchQuery?: string;
+  sources?: Source[];
+  searchError?: string;
+  error?: string;
+  createdAt: number;
+}
+
 export type AttachmentKind = "image" | "document";
 
 export interface DocChunk {
@@ -35,6 +48,8 @@ export interface Attachment {
   chunks?: DocChunk[];
   /** Embedding model that produced the chunk vectors */
   embedModel?: string;
+  /** Documents: set to false to keep the file but skip it during retrieval */
+  enabled?: boolean;
   /** Images: dimensions after resizing */
   width?: number;
   height?: number;
@@ -59,6 +74,11 @@ export interface Message {
   content: string;
   thinking?: string;
   attachments?: MessageAttachment[];
+  /** All generated answers for this message; `content` mirrors the active one. */
+  variants?: MessageVariant[];
+  activeVariant?: number;
+  /** Older turns dropped to fit the model's context window */
+  trimmed?: number;
   /** Web search that was run to produce this answer */
   searchQuery?: string;
   sources?: Source[];

@@ -22,7 +22,7 @@ interface Scored {
 export async function hasChatDocs(chatId: string): Promise<boolean> {
   try {
     const atts = await getAttachmentsByChat(chatId);
-    return atts.some((a) => a.kind === "document" && !!a.chunks?.length);
+    return atts.some((a) => a.kind === "document" && a.enabled !== false && !!a.chunks?.length);
   } catch {
     return false;
   }
@@ -43,7 +43,7 @@ export async function retrieveDocs(
   let docs: StoredAttachment[] = [];
   try {
     docs = (await getAttachmentsByChat(chatId)).filter(
-      (a) => a.kind === "document" && !!a.chunks?.length
+      (a) => a.kind === "document" && a.enabled !== false && !!a.chunks?.length
     );
   } catch {
     return [];

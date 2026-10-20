@@ -255,6 +255,36 @@ code { font-family: var(--mono); font-size: 0.9em; }
 .att-doc-name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .att-doc small { flex: none; font-size: 11px; }
 
+/* ---------- message versions + editing ---------- */
+.variants { display: inline-flex; align-items: center; gap: 1px; margin-left: 4px; color: var(--muted); font-size: 12px; }
+.variants button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted); }
+.variants button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.variants button:disabled { opacity: 0.35; }
+.variants .prev svg { transform: rotate(180deg); }
+.variants span { min-width: 30px; text-align: center; font-variant-numeric: tabular-nums; }
+.edit-box { width: min(100%, 680px); display: flex; flex-direction: column; gap: 8px; }
+.edit-box textarea { width: 100%; max-height: 260px; background: var(--surface); overflow-y: auto; }
+.edit-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.edit-hint { margin-right: auto; font-size: 12px; color: var(--muted); }
+
+/* ---------- context meter ---------- */
+.ctx { font-size: 11.5px; color: var(--muted); white-space: nowrap; padding: 0 4px; font-variant-numeric: tabular-nums; }
+.ctx.over { color: var(--danger); font-weight: 550; }
+
+/* ---------- per-chat files ---------- */
+.modal-sub { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+.file-modal { width: min(640px, 100%); }
+.file-body { padding: 14px 18px 18px; overflow-y: auto; }
+.file-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.file-row { display: flex; align-items: center; gap: 9px; padding: 9px 10px 9px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.file-row.off { opacity: 0.55; }
+.file-icon { flex: none; color: var(--accent); }
+.file-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.file-name { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-row .chip { flex: none; padding: 4px 10px; font-size: 12.5px; }
+.file-row .btn { flex: none; padding: 5px 9px; font-size: 12.5px; }
+.file-note { margin: 12px 0 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+
 /* ---------- settings modal ---------- */
 .modal-scrim { position: fixed; inset: 0; z-index: 50; background: rgba(8, 14, 24, 0.5); display: grid; place-items: center; padding: 16px; }
 .modal { width: min(720px, 100%); max-height: min(680px, 100%); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }

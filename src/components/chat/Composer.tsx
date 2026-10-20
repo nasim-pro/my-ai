@@ -10,8 +10,10 @@ import {
   prepareFile,
 } from "@/lib/attachments";
 import { sendMessage, stopGeneration } from "@/lib/chatRunner";
+import { contextBudget, formatTokens, trimHistory } from "@/lib/context";
 import { resolveEmbeddingModel } from "@/lib/rag/embed";
 import { cx, uid } from "@/lib/utils";
+import { useChats } from "@/store/chats";
 import { useSettings } from "@/store/settings";
 import { useUI } from "@/store/ui";
 import type { Attachment, SearchMode } from "@/lib/types";
@@ -64,6 +66,19 @@ export default function Composer({ chatId }: { chatId: string | null }) {
     settings.embeddingModel,
     embeddingModels.map((m) => m.name)
   );
+
+  const chat = useChats((s) => s.chats.find((c) => c.id === s.activeId) ?? null);
+  const hasDocs = !!chat?.messages.some((m) =>
+    m.attachments?.some((a) => a.kind === "document")
+  );
+  const contextLimit = contextBudget(settings.numCtx, {
+    search: settings.searchMode !== "off",
+    docs: hasDocs,
+  });
+  // Show what would actually be sent after trimming, not the raw transcript.
+  const fitting = chat ? trimHistory(chat.messages, contextLimit) : null;
+  const usedTokens = fitting?.used ?? 0;
+  const dropped = fitting?.dropped ?? 0;
 
   useEffect(() => {
     ref.current?.focus();
@@ -323,6 +338,20 @@ export default function Composer({ chatId }: { chatId: string | null }) {
           >
             <Icon.Globe width={14} height={14} /> {MODE_LABEL[settings.searchMode].replace("Web: ", "Web ")}
           </button>
+          {chat?.messages.length ? (
+            <span
+              className={cx("ctx", usedTokens > contextLimit && "over")}
+              title={
+                `The next request will use about ${usedTokens.toLocaleString()} tokens; ~${contextLimit.toLocaleString()} fit ` +
+                `alongside the system prompt, web results and your files. ` +
+                (dropped
+                  ? `${dropped} older message${dropped === 1 ? " is" : "s are"} already over the limit and will be left out.`
+                  : "Older turns are left out automatically when needed.")
+              }
+            >
+              ctx {formatTokens(usedTokens)}/{formatTokens(contextLimit)}
+            </span>
+          ) : null}
           <span className="grow" />
           {generating ? (
             <button className="send stop" onClick={stopGeneration} title="Stop">
