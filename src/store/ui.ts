@@ -11,6 +11,7 @@ interface UIState {
   generating: { chatId: string; messageId: string } | null;
   status: string | null;
   models: ModelInfo[];
+  embeddingModels: ModelInfo[];
   modelsLoading: boolean;
   modelsError: string | null;
 
@@ -31,6 +32,7 @@ export const useUI = create<UIState>()((set, get) => ({
   generating: null,
   status: null,
   models: [],
+  embeddingModels: [],
   modelsLoading: false,
   modelsError: null,
 
@@ -47,15 +49,24 @@ export const useUI = create<UIState>()((set, get) => ({
     const { host, model } = useSettings.getState().settings;
     try {
       const res = await fetch(`/api/models?host=${encodeURIComponent(host)}`);
-      const data = (await res.json()) as { models: ModelInfo[]; error?: string };
+      const data = (await res.json()) as {
+        models: ModelInfo[];
+        embeddingModels?: ModelInfo[];
+        error?: string;
+      };
       if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-      set({ models: data.models, modelsLoading: false });
+      set({
+        models: data.models,
+        embeddingModels: data.embeddingModels ?? [],
+        modelsLoading: false,
+      });
       if (!data.models.some((m) => m.name === model)) {
         useSettings.getState().update({ model: data.models[0]?.name ?? "" });
       }
     } catch (e) {
       set({
         models: [],
+        embeddingModels: [],
         modelsLoading: false,
         modelsError: e instanceof Error ? e.message : String(e),
       });
