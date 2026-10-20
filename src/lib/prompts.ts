@@ -9,11 +9,27 @@ export function buildSystemPrompt(opts: {
   base?: string;
   now: string;
   search?: { query: string; results: SearchResult[] } | null;
+  docs?: { name: string; text: string }[];
 }): string {
   const parts = [
     (opts.base?.trim() || DEFAULT_SYSTEM_PROMPT),
     `Current date and time: ${opts.now}.`,
   ];
+
+  if (opts.docs?.length) {
+    const blocks = opts.docs.map(
+      (d) => `### File: ${d.name}\n${d.text.slice(0, 6000)}`
+    );
+    parts.push(
+      [
+        `## Attached files`,
+        `The user attached the files below to this conversation. Excerpts were selected as most relevant to the latest message.`,
+        `Use them when they help. When you rely on a file, mention its name. If the answer isn't in the excerpts, say so — do not invent file contents.`,
+        ``,
+        blocks.join("\n\n"),
+      ].join("\n")
+    );
+  }
 
   if (opts.search && opts.search.results.length) {
     const blocks = opts.search.results.map((r, i) => {
