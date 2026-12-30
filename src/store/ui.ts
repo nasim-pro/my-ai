@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { useSettings } from "./settings";
 import type { ModelInfo } from "@/lib/types";
 
-export type SettingsTab = "models" | "chat" | "search" | "appearance" | "data";
+export type SettingsTab = "models" | "chat" | "search" | "research" | "appearance" | "data";
 
 interface UIState {
   sidebarOpen: boolean;

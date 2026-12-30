@@ -1,18 +1,20 @@
-import type { Attachment } from "./types";
+import type { Attachment, ResearchSession } from "./types";
 
 /**
- * Tiny IndexedDB layer. Two stores:
+ * Tiny IndexedDB layer. Three stores:
  *   kv          – the zustand persist blobs (chats, settings)
  *   attachments – files, extracted text and embeddings, indexed by chat
+ *   research    – deep research plans, sources, notes and final reports
  *
  * Deliberately dependency-free and browser-only. Everything runs on the
  * user's machine, same as the rest of the app.
  */
 
 const DB_NAME = "my-ai";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 export const KV_STORE = "kv";
 export const ATTACHMENT_STORE = "attachments";
+export const RESEARCH_STORE = "research";
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -28,6 +30,10 @@ export function openDb(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains(KV_STORE)) db.createObjectStore(KV_STORE);
         if (!db.objectStoreNames.contains(ATTACHMENT_STORE)) {
           const store = db.createObjectStore(ATTACHMENT_STORE, { keyPath: "id" });
+          store.createIndex("byChat", "chatId");
+        }
+        if (!db.objectStoreNames.contains(RESEARCH_STORE)) {
+          const store = db.createObjectStore(RESEARCH_STORE, { keyPath: "id" });
           store.createIndex("byChat", "chatId");
         }
       };
@@ -103,6 +109,75 @@ export async function deleteAttachmentsForChat(chatId: string): Promise<void> {
 
 export const clearAttachments = () =>
   req<undefined>(ATTACHMENT_STORE, "readwrite", (s) => s.clear());
+
+/* ---------- deep research sessions ---------- */
+
+export const putResearch = (session: ResearchSession) =>
+  req<IDBValidKey>(RESEARCH_STORE, "readwrite", (s) => s.put(session));
+
+export async function putResearchMany(sessions: ResearchSession[]): Promise<void> {
+  if (!sessions.length) return;
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(RESEARCH_STORE, "readwrite");
+    const store = tx.objectStore(RESEARCH_STORE);
+    for (const r of sessions) store.put(r);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Could not save research sessions"));
+  });
+}
+
+export const getResearch = (id: string) =>
+  req<ResearchSession | undefined>(RESEARCH_STORE, "readonly", (s) => s.get(id));
+
+export const getResearchByChat = (chatId: string) =>
+  req<ResearchSession[]>(RESEARCH_STORE, "readonly", (s) => s.index("byChat").getAll(chatId));
+
+export const getAllResearch = () =>
+  req<ResearchSession[]>(RESEARCH_STORE, "readonly", (s) => s.getAll());
+
+export async function deleteResearch(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(RESEARCH_STORE, "readwrite");
+    const store = tx.objectStore(RESEARCH_STORE);
+    for (const id of ids) store.delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Could not delete research sessions"));
+  });
+}
+
+export async function deleteResearchForChat(chatId: string): Promise<void> {
+  const items = await getResearchByChat(chatId);
+  await deleteResearch(items.map((r) => r.id));
+}
+
+export const clearResearch = () =>
+  req<undefined>(RESEARCH_STORE, "readwrite", (s) => s.clear());
+
+/** Remove research runs that no message (including archived variants) points at. */
+export async function pruneResearch(
+  chats: { id: string; messages: { researchId?: string; research?: { id?: string }; variants?: { researchId?: string; research?: { id?: string } }[] }[] }[]
+): Promise<number> {
+  if (!chats.length) return 0;
+  const chatIds = new Set(chats.map((c) => c.id));
+  const live = new Set<string>();
+  for (const c of chats) {
+    for (const m of c.messages) {
+      if (m.researchId) live.add(m.researchId);
+      if (m.research?.id) live.add(m.research.id);
+      for (const v of m.variants ?? []) {
+        if (v.researchId) live.add(v.researchId);
+        if (v.research?.id) live.add(v.research.id);
+      }
+    }
+  }
+  const all = await getAllResearch();
+  const stale = all.filter((r) => !chatIds.has(r.chatId) || !live.has(r.id)).map((r) => r.id);
+  await deleteResearch(stale);
+  return stale.length;
+}
 
 /**
  * Remove attachment rows that no chat/message points at any more.

@@ -2,15 +2,15 @@ import { useChats } from "@/store/chats";
 import { useSettings } from "@/store/settings";
 import { useUI } from "@/store/ui";
 import { blobToBase64, saveChatAttachments, toMessageAttachments } from "./attachments";
+import { abortRun, beginRun, endRun } from "./cancel";
 import { contextBudget, trimHistory } from "./context";
 import { getAttachment } from "./db";
 import { resolveEmbeddingModel } from "./rag/embed";
 import { hasChatDocs, retrieveDocs } from "./rag/retrieve";
+import { runResearch } from "./researchRunner";
 import { readNdjson } from "./stream";
 import { uid } from "./utils";
 import type { Attachment, ChatRequest, Message, StreamEvent } from "./types";
-
-let controller: AbortController | null = null;
 
 const makeMessage = (role: Message["role"], content: string, extra: Partial<Message> = {}): Message => ({
   id: uid(),
@@ -21,7 +21,7 @@ const makeMessage = (role: Message["role"], content: string, extra: Partial<Mess
 });
 
 export function stopGeneration() {
-  controller?.abort();
+  abortRun();
 }
 
 export async function sendMessage(text: string, attachments: Attachment[] = []) {
@@ -63,8 +63,16 @@ export async function regenerate(chatId: string, assistantId: string) {
   const { model } = useSettings.getState().settings;
   if (!model) return useUI.getState().openSettings("models");
 
+  const chat = useChats.getState().chats.find((c) => c.id === chatId);
+  const index = chat?.messages.findIndex((m) => m.id === assistantId) ?? -1;
+  const target = index >= 0 ? chat?.messages[index] : undefined;
+  const lastUser =
+    index > 0 ? [...(chat?.messages.slice(0, index) ?? [])].reverse().find((m) => m.role === "user") : undefined;
+  const isResearch = !!target?.research || !!target?.researchId || lastUser?.mode === "research";
+
   useChats.getState().addVariant(chatId, assistantId);
-  await run(chatId, assistantId);
+  if (isResearch) await runResearch(chatId, assistantId);
+  else await run(chatId, assistantId);
 }
 
 /** Edit a previous user message, drop the turns after it, and ask again. */
@@ -81,7 +89,8 @@ export async function editAndResend(chatId: string, userMessageId: string, text:
   useChats.getState().editMessage(chatId, userMessageId, text);
   const bot = makeMessage("assistant", "", { model });
   useChats.getState().addMessages(chatId, [bot]);
-  await run(chatId, bot.id);
+  if (message.mode === "research") await runResearch(chatId, bot.id);
+  else await run(chatId, bot.id);
 }
 
 async function run(chatId: string, botId: string) {
@@ -100,7 +109,7 @@ async function run(chatId: string, botId: string) {
   const ui = useUI.getState();
   ui.setGenerating({ chatId, messageId: botId });
   ui.setStatus(null);
-  controller = new AbortController();
+  const controller = beginRun();
 
   const patch = (p: Partial<Message>) => useChats.getState().updateMessage(chatId, botId, p);
 
@@ -242,7 +251,7 @@ async function run(chatId: string, botId: string) {
   } finally {
     if (timer) clearTimeout(timer);
     flush();
-    controller = null;
+    endRun(controller);
     useUI.getState().setGenerating(null);
     useUI.getState().setStatus(null);
   }

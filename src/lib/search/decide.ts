@@ -1,4 +1,5 @@
 import type { Ollama } from "ollama";
+import { withThinkOffPrefill } from "@/lib/ollama";
 
 export interface SearchDecision {
   search: boolean;
@@ -24,7 +25,7 @@ Reply with JSON only: {"search": true or false, "query": "..."}`;
 export async function decideSearch(
   client: Ollama,
   model: string,
-  opts: { messages: Turn[]; now: string; canThink: boolean; force?: boolean }
+  opts: { messages: Turn[]; now: string; canThink: boolean; renderer?: string; force?: boolean }
 ): Promise<SearchDecision> {
   const lastUser = [...opts.messages].reverse().find((m) => m.role === "user")?.content ?? "";
   const fallbackQuery = lastUser.replace(/\s+/g, " ").trim().slice(0, 200);
@@ -36,16 +37,20 @@ export async function decideSearch(
       .slice(-6)
       .map((m) => `${m.role.toUpperCase()}: ${m.content.slice(0, 500)}`)
       .join("\n");
+    const routerMessages = withThinkOffPrefill(
+      [
+        { role: "system" as const, content: routerPrompt(opts.now) },
+        { role: "user" as const, content: convo },
+      ],
+      { canThink: opts.canThink, think: false, renderer: opts.renderer, json: true }
+    );
     const res = await client.chat({
       model,
       stream: false,
       format: "json",
       ...(opts.canThink ? { think: false } : {}),
       options: { temperature: 0, num_predict: 120 },
-      messages: [
-        { role: "system", content: routerPrompt(opts.now) },
-        { role: "user", content: convo },
-      ],
+      messages: routerMessages,
     });
     const raw = /\{[\s\S]*\}/.exec(res.message.content)?.[0] ?? "{}";
     const parsed = JSON.parse(raw) as { search?: unknown; query?: unknown };

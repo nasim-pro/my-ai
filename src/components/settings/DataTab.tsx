@@ -9,10 +9,12 @@ import {
   type PortableAttachment,
 } from "@/lib/attachments";
 import { stopGeneration } from "@/lib/chatRunner";
+import { getAllResearch, putResearchMany } from "@/lib/db";
 import { resolveEmbeddingModel } from "@/lib/rag/embed";
 import { useChats } from "@/store/chats";
 import { useSettings } from "@/store/settings";
 import { useUI } from "@/store/ui";
+import type { ResearchSession } from "@/lib/types";
 import { Field } from "./fields";
 
 export default function DataTab() {
@@ -24,16 +26,28 @@ export default function DataTab() {
     setMsg("Preparing export…");
     try {
       const attachments = await collectAttachments(chats);
-      const payload = { version: 2, exportedAt: new Date().toISOString(), chats, attachments };
+      const chatIds = new Set(chats.map((c) => c.id));
+      const research = (await getAllResearch()).filter((r) => chatIds.has(r.chatId));
+      const payload = {
+        version: 3,
+        exportedAt: new Date().toISOString(),
+        chats,
+        attachments,
+        research,
+      };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = `my-ai-chats-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(a.href);
+      const extras = [
+        attachments.length ? `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}` : "",
+        research.length ? `${research.length} research session${research.length === 1 ? "" : "s"}` : "",
+      ].filter(Boolean);
       setMsg(
         `Exported ${chats.length} chat${chats.length === 1 ? "" : "s"}` +
-          (attachments.length ? ` with ${attachments.length} attachment${attachments.length === 1 ? "" : "s"}.` : ".")
+          (extras.length ? ` with ${extras.join(" and ")}.` : ".")
       );
     } catch (e) {
       setMsg(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -45,9 +59,20 @@ export default function DataTab() {
       const data = JSON.parse(await file.text()) as {
         chats?: unknown;
         attachments?: PortableAttachment[];
+        research?: ResearchSession[];
       };
       const list = Array.isArray(data.chats) ? data.chats : Array.isArray(data) ? data : [];
       const n = useChats.getState().importChats(list as never[]);
+
+      let researchCount = 0;
+      if (Array.isArray(data.research) && data.research.length) {
+        const ids = new Set(useChats.getState().chats.map((c) => c.id));
+        const relevant = data.research.filter(
+          (r) => r && typeof r.id === "string" && typeof r.chatId === "string" && ids.has(r.chatId)
+        );
+        await putResearchMany(relevant);
+        researchCount = relevant.length;
+      }
 
       let restoredCount = 0;
       if (Array.isArray(data.attachments) && data.attachments.length) {
@@ -72,8 +97,8 @@ export default function DataTab() {
       }
 
       setMsg(
-        n || restoredCount
-          ? `Imported ${n} chat${n === 1 ? "" : "s"}${restoredCount ? ` and ${restoredCount} file${restoredCount === 1 ? "" : "s"}` : ""}.`
+        n || restoredCount || researchCount
+          ? `Imported ${n} chat${n === 1 ? "" : "s"}${restoredCount ? `, ${restoredCount} file${restoredCount === 1 ? "" : "s"}` : ""}${researchCount ? ` and ${researchCount} research session${researchCount === 1 ? "" : "s"}` : ""}.`
           : "Nothing new to import."
       );
     } catch {

@@ -17,6 +17,9 @@ export const DEFAULT_SETTINGS: Settings = {
   keepAlive: "5m",
   theme: "system",
   embeddingModel: "",
+  researchDepth: "standard",
+  researchSources: 4,
+  researchFollowups: true,
 };
 
 interface SettingsState {

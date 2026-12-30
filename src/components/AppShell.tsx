@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import ChatView from "./chat/ChatView";
 import SettingsModal from "./settings/SettingsModal";
 import Sidebar from "./sidebar/Sidebar";
-import { pruneAttachments } from "@/lib/db";
+import { pruneAttachments, pruneResearch } from "@/lib/db";
 import { useChats } from "@/store/chats";
 import { useSettings } from "@/store/settings";
 import { useUI } from "@/store/ui";
@@ -25,6 +25,10 @@ export default function AppShell() {
       // Drop files left behind by deleted chats / removed messages.
       void pruneAttachments(useChats.getState().chats).catch((e) =>
         console.warn("[db] attachment cleanup failed", e)
+      );
+      // Drop research runs no message points at any more.
+      void pruneResearch(useChats.getState().chats).catch((e) =>
+        console.warn("[db] research cleanup failed", e)
       );
     })();
   }, []);

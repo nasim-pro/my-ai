@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getClient, getCapabilities } from "@/lib/ollama";
+import { getClient, getModelMetadata, parseKeepAlive, withThinkOffPrefill } from "@/lib/ollama";
 import { webSearch } from "@/lib/search";
 import { decideSearch } from "@/lib/search/decide";
 import type { SearchResult } from "@/lib/search/types";
@@ -8,12 +8,6 @@ import type { ChatRequest, StreamEvent } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const parseKeepAlive = (v: string): string | number | undefined => {
-  const s = v?.trim();
-  if (!s) return undefined;
-  return /^-?\d+$/.test(s) ? Number(s) : s;
-};
 
 export async function POST(req: NextRequest) {
   let body: ChatRequest;
@@ -58,8 +52,10 @@ export async function POST(req: NextRequest) {
       req.signal.addEventListener("abort", onAbort);
 
       try {
-        const caps = await getCapabilities(client, model);
+        const metadata = await getModelMetadata(client, model);
+        const caps = metadata.capabilities;
         const canThink = caps.includes("thinking");
+        const think = canThink && !!settings.think;
         const now = new Date().toLocaleString("en-US", { dateStyle: "full", timeStyle: "short" });
 
         const hasImages = messages.some((m) => m.images?.length);
@@ -78,6 +74,7 @@ export async function POST(req: NextRequest) {
             messages,
             now,
             canThink,
+            renderer: metadata.renderer,
             force: settings.searchMode === "always",
           });
 
@@ -123,12 +120,16 @@ export async function POST(req: NextRequest) {
         if (typeof settings.temperature === "number") options.temperature = settings.temperature;
         if (settings.numCtx > 0) options.num_ctx = settings.numCtx;
 
+        const chatMessages = withThinkOffPrefill(
+          [{ role: "system" as const, content: system }, ...messages],
+          { canThink, think, renderer: metadata.renderer }
+        );
         const s = await client.chat({
           model,
           stream: true,
-          messages: [{ role: "system", content: system }, ...messages],
+          messages: chatMessages,
           // Only send `think` to models that support it, otherwise Ollama rejects the request.
-          ...(canThink ? { think: !!settings.think } : {}),
+          ...(canThink ? { think } : {}),
           keep_alive: parseKeepAlive(settings.keepAlive),
           options,
         });
@@ -136,7 +137,8 @@ export async function POST(req: NextRequest) {
 
         let last: { eval_count?: number; eval_duration?: number } | undefined;
         for await (const part of s) {
-          if (part.message?.thinking) send({ type: "thinking", text: part.message.thinking });
+          // Never surface reasoning when thinking is off, even if a model ignores the flag.
+          if (think && part.message?.thinking) send({ type: "thinking", text: part.message.thinking });
           if (part.message?.content) send({ type: "content", text: part.message.content });
           last = part;
         }

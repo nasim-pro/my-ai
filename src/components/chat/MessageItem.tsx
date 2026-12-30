@@ -6,6 +6,7 @@ import { Markdown } from "./Markdown";
 import MessageAttachments from "./MessageAttachments";
 import { ThinkingBlock } from "./ThinkingBlock";
 import { SourcesList } from "./SourcesList";
+import ResearchCard from "./ResearchCard";
 import { editAndResend, regenerate } from "@/lib/chatRunner";
 import { copyText, linkCitations } from "@/lib/utils";
 import { useChats } from "@/store/chats";
@@ -144,9 +145,11 @@ function MessageItemImpl({ chatId, message, isLast }: Props) {
       <MessageAttachments attachments={message.attachments} />
       {message.thinking && <ThinkingBlock text={message.thinking} streaming={busy && !hasText} />}
 
-      {message.searchQuery && (
+      {message.searchQuery && !message.research && (
         <SourcesList query={message.searchQuery} sources={message.sources ?? []} error={message.searchError} />
       )}
+
+      {message.research && <ResearchCard message={message} />}
 
       {busy && status && !hasText && (
         <div className="status">

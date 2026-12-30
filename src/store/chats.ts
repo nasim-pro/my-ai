@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { appStorage } from "@/lib/storage";
 import { dropChatAttachments } from "@/lib/attachments";
-import { clearAttachments } from "@/lib/db";
+import { clearAttachments, clearResearch, deleteResearchForChat } from "@/lib/db";
 import { uid } from "@/lib/utils";
 import type { Chat, Message, MessageVariant } from "@/lib/types";
 
@@ -49,6 +49,8 @@ const emptyAnswer: Partial<Message> = {
   searchError: undefined,
   error: undefined,
   trimmed: undefined,
+  research: undefined,
+  researchId: undefined,
 };
 
 const snapshot = (m: Message): MessageVariant => ({
@@ -60,6 +62,8 @@ const snapshot = (m: Message): MessageVariant => ({
   sources: m.sources,
   searchError: m.searchError,
   error: m.error,
+  research: m.research,
+  researchId: m.researchId,
   createdAt: m.createdAt,
 });
 
@@ -83,6 +87,7 @@ export const useChats = create<ChatsState>()(
           activeId: s.activeId === id ? null : s.activeId,
         }));
         void dropChatAttachments(id).catch((e) => console.warn("[chats] attachment cleanup failed", e));
+        void deleteResearchForChat(id).catch((e) => console.warn("[chats] research cleanup failed", e));
       },
       renameChat: (id, title) =>
         set((s) => ({ chats: mapChat(s.chats, id, (c) => ({ ...c, title: title.trim() || c.title })) })),
@@ -123,6 +128,8 @@ export const useChats = create<ChatsState>()(
                         sources: next.sources,
                         searchError: next.searchError,
                         error: next.error,
+                        research: next.research,
+                        researchId: next.researchId,
                       }
                     : v
                 );
@@ -175,6 +182,8 @@ export const useChats = create<ChatsState>()(
                 sources: v.sources,
                 searchError: v.searchError,
                 error: v.error,
+                research: v.research,
+                researchId: v.researchId,
                 createdAt: v.createdAt,
               };
             }),
@@ -217,6 +226,7 @@ export const useChats = create<ChatsState>()(
       clearAll: () => {
         set({ chats: [], activeId: null });
         void clearAttachments().catch((e) => console.warn("[chats] attachment cleanup failed", e));
+        void clearResearch().catch((e) => console.warn("[chats] research cleanup failed", e));
       },
     }),
     {
