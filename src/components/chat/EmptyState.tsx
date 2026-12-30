@@ -1,13 +1,19 @@
 "use client";
 
 import { sendMessage } from "@/lib/chatRunner";
+import { sendResearch } from "@/lib/researchRunner";
 import { useUI } from "@/store/ui";
 
-const SUGGESTIONS = [
-  "What are the biggest tech news stories today?",
-  "Explain the difference between a process and a thread",
-  "Write a Python script that renames files by date",
-  "What's the latest stable version of Node.js?",
+const SUGGESTIONS: { text: string; research?: boolean }[] = [
+  { text: "What are the biggest tech news stories today?" },
+  { text: "Explain the difference between a process and a thread" },
+  { text: "Write a Python script that renames files by date" },
+  { text: "What's the latest stable version of Node.js?" },
+  {
+    text: "Research a business idea: what problems do small businesses want to automate?",
+    research: true,
+  },
+  { text: "Research the pros and cons of local-first AI tools for teams", research: true },
 ];
 
 export default function EmptyState() {
@@ -49,8 +55,13 @@ export default function EmptyState() {
         ) : (
           <div className="suggestions">
             {SUGGESTIONS.map((s) => (
-              <button key={s} className="suggestion" onClick={() => sendMessage(s)}>
-                {s}
+              <button
+                key={s.text}
+                className="suggestion"
+                onClick={() => (s.research ? void sendResearch(s.text) : void sendMessage(s.text))}
+              >
+                {s.research && <span className="suggestion-tag">Deep research</span>}
+                <span>{s.text}</span>
               </button>
             ))}
           </div>

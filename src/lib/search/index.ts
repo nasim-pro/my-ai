@@ -27,7 +27,17 @@ export const PROVIDERS: Record<SearchProviderId, ProviderDef> = {
 
 export async function webSearch(
   query: string,
-  opts: { provider: SearchProviderId; maxResults: number; readPages: boolean; signal?: AbortSignal }
+  opts: {
+    provider: SearchProviderId;
+    maxResults: number;
+    /** `true` reads the top 3 pages; a number reads that many; `false` skips reading */
+    readPages: boolean | number;
+    /** Characters of page text kept (default 2000) */
+    readChars?: number;
+    /** Timeout for each page fetch (default 5000ms) */
+    readTimeoutMs?: number;
+    signal?: AbortSignal;
+  }
 ): Promise<SearchResult[]> {
   let def = PROVIDERS[opts.provider] ?? PROVIDERS.duckduckgo;
   if (!def.configured()) def = PROVIDERS.duckduckgo;
@@ -48,11 +58,17 @@ export async function webSearch(
     }
   });
 
-  if (opts.readPages) {
-    const targets = results.filter((r) => !r.content).slice(0, 3);
+  const readCount =
+    typeof opts.readPages === "number" ? opts.readPages : opts.readPages ? 3 : 0;
+  if (readCount > 0) {
+    const targets = results.filter((r) => !r.content).slice(0, Math.max(0, readCount));
     await Promise.all(
       targets.map(async (r) => {
-        const text = await readPage(r.url, { signal: opts.signal });
+        const text = await readPage(r.url, {
+          signal: opts.signal,
+          maxChars: opts.readChars ?? 2000,
+          timeoutMs: opts.readTimeoutMs ?? 5000,
+        });
         if (text) r.content = text;
       })
     );

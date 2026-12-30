@@ -9,6 +9,7 @@ import type { ThemeMode } from "@/lib/types";
 import ChatTab from "./ChatTab";
 import DataTab from "./DataTab";
 import ModelsTab from "./ModelsTab";
+import ResearchTab from "./ResearchTab";
 import SearchTab from "./SearchTab";
 import { Field, Segmented } from "./fields";
 
@@ -34,6 +35,7 @@ const TABS: { id: SettingsTab; label: string; render: () => ReactNode }[] = [
   { id: "models", label: "Models", render: () => <ModelsTab /> },
   { id: "chat", label: "Chat", render: () => <ChatTab /> },
   { id: "search", label: "Web search", render: () => <SearchTab /> },
+  { id: "research", label: "Deep research", render: () => <ResearchTab /> },
   { id: "appearance", label: "Appearance", render: () => <AppearanceTab /> },
   { id: "data", label: "Data", render: () => <DataTab /> },
 ];

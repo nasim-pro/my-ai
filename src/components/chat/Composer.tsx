@@ -12,6 +12,8 @@ import {
 import { sendMessage, stopGeneration } from "@/lib/chatRunner";
 import { contextBudget, formatTokens, trimHistory } from "@/lib/context";
 import { resolveEmbeddingModel } from "@/lib/rag/embed";
+import { RESEARCH_DEPTHS, RESEARCH_PROFILES } from "@/lib/research/config";
+import { sendResearch } from "@/lib/researchRunner";
 import { cx, uid } from "@/lib/utils";
 import { useChats } from "@/store/chats";
 import { useSettings } from "@/store/settings";
@@ -47,6 +49,7 @@ export default function Composer({ chatId }: { chatId: string | null }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [researchMode, setResearchMode] = useState(false);
 
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -199,10 +202,18 @@ export default function Composer({ chatId }: { chatId: string | null }) {
     const ready = pending
       .filter((p) => p.status === "ready" && p.attachment)
       .map((p) => p.attachment as Attachment);
+    if (researchMode && !text.trim()) {
+      setNotice("Describe what you want to research.");
+      return;
+    }
     if (!text.trim() && !ready.length) return;
     // The model may have been switched after the file was attached.
     if (!canSeeImages && ready.some((a) => a.kind === "image")) {
       setNotice("The selected model can't read images. Remove the image or switch to a vision model.");
+      return;
+    }
+    if (researchMode && ready.some((a) => a.kind === "image")) {
+      setNotice("Deep research can use attached documents, but not images. Remove images or turn off Deep research.");
       return;
     }
 
@@ -211,8 +222,15 @@ export default function Composer({ chatId }: { chatId: string | null }) {
     setPending([]);
     setNotice(null);
     for (const p of pending) if (p.preview) URL.revokeObjectURL(p.preview);
-    void sendMessage(value, ready);
+    if (researchMode) void sendResearch(value, ready);
+    else void sendMessage(value, ready);
   };
+
+  const cycleDepth = () => {
+    const i = RESEARCH_DEPTHS.indexOf(settings.researchDepth);
+    update({ researchDepth: RESEARCH_DEPTHS[(i + 1) % RESEARCH_DEPTHS.length] });
+  };
+  const researchProfile = RESEARCH_PROFILES[settings.researchDepth];
 
   const firstError = pending.find((p) => p.status === "error");
 
@@ -278,9 +296,11 @@ export default function Composer({ chatId }: { chatId: string | null }) {
           value={text}
           rows={1}
           placeholder={
-            canSeeImages
-              ? "Message your model, or drop in a file or image…"
-              : "Message your model, or drop in a document…"
+            researchMode
+              ? "What should I research? e.g. a business idea, market or question…"
+              : canSeeImages
+                ? "Message your model, or drop in a file or image…"
+                : "Message your model, or drop in a document…"
           }
           onChange={(e) => setText(e.target.value)}
           onPaste={(e) => {
@@ -332,13 +352,32 @@ export default function Composer({ chatId }: { chatId: string | null }) {
             <Icon.Sparkle width={14} height={14} /> Think
           </button>
           <button
-            className={cx("chip", settings.searchMode !== "off" && "on")}
-            title={MODE_TITLE[settings.searchMode]}
-            onClick={() => update({ searchMode: NEXT_MODE[settings.searchMode] })}
+            className={cx("chip", researchMode && "on")}
+            disabled={generating}
+            title="Deep research: plans sub-questions, searches several websites, stores notes and writes a cited report"
+            onClick={() => setResearchMode((v) => !v)}
           >
-            <Icon.Globe width={14} height={14} /> {MODE_LABEL[settings.searchMode].replace("Web: ", "Web ")}
+            <Icon.BookOpen width={14} height={14} /> Deep research
           </button>
-          {chat?.messages.length ? (
+          {researchMode ? (
+            <button
+              className="chip on"
+              disabled={generating}
+              title={`${researchProfile.hint} (click to change depth)`}
+              onClick={cycleDepth}
+            >
+              {researchProfile.label}
+            </button>
+          ) : (
+            <button
+              className={cx("chip", settings.searchMode !== "off" && "on")}
+              title={MODE_TITLE[settings.searchMode]}
+              onClick={() => update({ searchMode: NEXT_MODE[settings.searchMode] })}
+            >
+              <Icon.Globe width={14} height={14} /> {MODE_LABEL[settings.searchMode].replace("Web: ", "Web ")}
+            </button>
+          )}
+          {chat?.messages.length && !researchMode ? (
             <span
               className={cx("ctx", usedTokens > contextLimit && "over")}
               title={
@@ -365,8 +404,9 @@ export default function Composer({ chatId }: { chatId: string | null }) {
         </div>
       </div>
       <p className="composer-note">
-        {canSeeImages ? "Attach documents or images" : "Attach PDFs, text or code files"} · Enter to send · Shift+Enter
-        for a new line · runs locally on Ollama
+        {researchMode
+          ? `Deep research (${researchProfile.label.toLowerCase()}) runs several searches and local model calls — it can take a while`
+          : `${canSeeImages ? "Attach documents or images" : "Attach PDFs, text or code files"} · Enter to send · Shift+Enter for a new line · runs locally on Ollama`}
       </p>
     </div>
   );

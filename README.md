@@ -24,11 +24,12 @@ ollama pull nomic-embed-text
 - **File attachments and local RAG.** Attach PDFs, text, Markdown, CSV, JSON or code with the paperclip (or drag and drop / paste). The app extracts the text, chunks it, and indexes it with an Ollama embedding model. On every message it retrieves the most relevant passages and puts them in the prompt. No embeddings installed? It falls back to keyword search. Everything stays on your machine.
 - **Images for vision models.** Drop in a PNG/JPEG/WebP and it is resized, then sent with the message — only if the selected model advertises `vision`. The attach button explains which models work otherwise.
 - **Automatic web search.** On every message the model is asked (a quick, tiny JSON call) whether the question needs fresh information. If so, it writes a search query, the app searches, reads the top pages, and the answer streams with `[1]` citations linking to the sources. Works with *any* model, even ones without tool support, because the decision doesn't rely on native tool calling. Modes: **Auto / Always / Off** (also one click in the composer).
+- **Deep research mode.** Toggle **Deep research** in the composer (or click a research suggestion on the home screen) and ask for a topic, business idea or question. A multi-step agent plans sub-questions (for a business idea: customer pain points, market size, competitors, pricing, risks, recent news), searches the web for each one, reads pages, extracts short cited notes, and stores the plan, sources, notes and report in IndexedDB under the chat. After the first pass it can research adaptive follow-up gaps, then writes a structured Markdown report grounded in the collected notes with inline `[n]` citations and a source list. Nothing is lost when context fills up because the model only ever sees retrieved notes, never the whole page archive. Open **Notes & sources** on the message to inspect everything collected (even mid-run), stop anytime to keep partial results, or download the report as a Markdown document. Depths: **Quick / Standard / Deep** (configurable in Settings → Deep research).
 - **Chat sidebar** with grouped history (Today, Yesterday…), pinning, renaming, deleting, and full-text search.
 - **Context budgeting.** A small meter in the composer shows roughly how much of the model's context window the conversation uses. Older turns are dropped automatically when they no longer fit, and the reply notes how many were left out, so the system prompt and newest question survive.
 - **Edit and compare answers.** Edit any earlier question to resend from that point (later turns are replaced), or regenerate the last answer to keep it as a version and flip between versions with ‹ 1/3 ›.
 - **Per-chat file manager.** The file button in the top bar lists the documents attached to the chat. Turn retrieval on/off, rebuild the search index, or remove a file without deleting the conversation.
-- **Settings** for Ollama address, active model (with capability badges), embedding model, thinking on/off, temperature, context size, keep-alive, system prompt, search engine, theme, and chat export/import.
+- **Settings** for Ollama address, active model (with capability badges), embedding model, thinking on/off, temperature, context size, keep-alive, system prompt, search engine, deep research depth/sources/follow-ups, theme, and chat export/import (research sessions included).
 - **Thinking mode** is only offered for models that support it, and collapses once the answer starts.
 - Streaming, stop button, regenerate, copy, code highlighting with copy buttons, tokens/sec.
 
@@ -40,6 +41,7 @@ Everything is stored in **IndexedDB** in this browser:
 | --- | --- |
 | `kv` | chats and settings (zustand persist) |
 | `attachments` | uploaded files, extracted text, chunks and embeddings, indexed by chat |
+| `research` | deep research plans, numbered sources, extracted notes and final reports, indexed by chat |
 
 That replaces the old 5 MB `localStorage` limit, so long chats and files fit comfortably. Older `localStorage` data is migrated automatically on first load. Deleting a chat removes its files; orphans are pruned on startup.
 
@@ -60,6 +62,7 @@ src/
   app/
     page.tsx, layout.tsx, globals.css
     api/chat/route.ts              streaming chat + search + document context (NDJSON)
+    api/research/route.ts          multi-step deep research stream (NDJSON)
     api/extract/route.ts           PDF/text → plain text
     api/embed/route.ts             chunk embeddings via Ollama
     api/models/route.ts            chat + embedding models and capabilities
@@ -72,9 +75,11 @@ src/
     settings/                      SettingsModal + one file per tab
   lib/
     chatRunner.ts                  client: send / edit / regenerate / stop, applies stream events
+    researchRunner.ts              client: deep research run, persists plan/notes/report incrementally
     attachments.ts                 file preparation, resizing, re-indexing, import/export helpers
     context.ts                     token estimate, context budget, history trimming
-    db.ts                          IndexedDB: key/value + attachments stores
+    db.ts                          IndexedDB: key/value + attachments + research stores
+    research/                      depth profiles, lenient JSON parsing, research engine (plan → search → notes → follow-ups → report)
     storage.ts                     zustand adapter (debounced IndexedDB, migration)
     rag/                           chunking, embeddings, retrieval
     prompts.ts                     default system prompt + search/document context
